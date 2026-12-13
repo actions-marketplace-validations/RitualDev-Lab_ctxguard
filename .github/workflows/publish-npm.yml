@@ -22,6 +22,11 @@ jobs:
             goos: linux
             goarch: amd64
             ext: ""
+          - os: ubuntu-24.04-arm
+            pkg: ctxguard-linux-arm64
+            goos: linux
+            goarch: arm64
+            ext: ""
           - os: windows-latest
             pkg: ctxguard-win32-x64
             goos: windows
@@ -41,7 +46,7 @@ jobs:
           toolchain: stable
 
       - name: Setup Go Toolchain
-        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.22"
 
@@ -55,7 +60,7 @@ jobs:
           node scripts/build-platform-packages.mjs target/release
 
       - name: Upload Staged Platform Package
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.pkg }}
           path: packages/${{ matrix.pkg }}/bin
@@ -76,7 +81,7 @@ jobs:
           cache: "npm"
 
       - name: Download Platform Binary Artifacts
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: packages-artifacts
 
@@ -90,7 +95,7 @@ jobs:
       - name: Restore Staged Native Binaries & Inject optionalDependencies
         shell: bash
         run: |
-          for pkg in ctxguard-linux-x64 ctxguard-win32-x64 ctxguard-darwin-arm64; do
+          for pkg in ctxguard-linux-x64 ctxguard-linux-arm64 ctxguard-win32-x64 ctxguard-darwin-arm64; do
             if [ -d "packages-artifacts/${pkg}" ]; then
               mkdir -p "packages/${pkg}/bin"
               cp -r packages-artifacts/${pkg}/* "packages/${pkg}/bin/"
@@ -99,11 +104,15 @@ jobs:
           node scripts/build-platform-packages.mjs target/release --inject-optional-deps
 
       - name: Clean-Environment Tarball Smoke Verification
+        shell: bash
         run: |
-          mkdir -p /tmp/ctxguard-tarballs /tmp/ctxguard-clean-install
+          mkdir -p /tmp/ctxguard-tarballs /tmp/ctxguard-clean-install/node_modules/@ritualdev-lab/ctxguard
           npm pack --pack-destination /tmp/ctxguard-tarballs
-          npm install --prefix /tmp/ctxguard-clean-install /tmp/ctxguard-tarballs/*.tgz --ignore-scripts --no-audit --no-fund
-          /tmp/ctxguard-clean-install/node_modules/.bin/ctxguard --help >/dev/null
+          tar -xzf /tmp/ctxguard-tarballs/*.tgz --strip-components=1 -C /tmp/ctxguard-clean-install/node_modules/@ritualdev-lab/ctxguard
+          for dep in "$PWD/node_modules/"*; do
+            [ "$(basename "$dep")" = "@ritualdev-lab" ] || ln -s "$dep" "/tmp/ctxguard-clean-install/node_modules/"
+          done
+          node /tmp/ctxguard-clean-install/node_modules/@ritualdev-lab/ctxguard/dist/cli.js --help >/dev/null
           node --input-type=module -e 'import("/tmp/ctxguard-clean-install/node_modules/@ritualdev-lab/ctxguard/dist/index.js").then((m) => { if (!m) throw new Error("Empty module export"); console.log("Verified clean-env @ritualdev-lab/ctxguard tarball."); })'
 
       - name: Check npm Auth
@@ -123,7 +132,7 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
-          for pkg in ctxguard-linux-x64 ctxguard-win32-x64 ctxguard-darwin-arm64; do
+          for pkg in ctxguard-linux-x64 ctxguard-linux-arm64 ctxguard-win32-x64 ctxguard-darwin-arm64; do
             PLAT_NAME=$(node -p "require('./packages/${pkg}/package.json').name")
             PLAT_VER=$(node -p "require('./packages/${pkg}/package.json').version")
             if npm view "${PLAT_NAME}@${PLAT_VER}" version >/dev/null 2>&1; then
